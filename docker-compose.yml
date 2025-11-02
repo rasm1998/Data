@@ -1,0 +1,143 @@
+version: "3.9"
+
+services:
+  # ====================================================
+  # HADOOP CLUSTER (HDFS + YARN)
+  # ====================================================
+  namenode:
+    image: apache/hadoop:3.4.0
+    platform: linux/amd64
+    container_name: namenode
+    hostname: namenode
+    command: >
+      bash -c "
+      hdfs namenode -format -force &&
+      hdfs --daemon start namenode &&
+      tail -f /dev/null"
+    environment:
+      - HDFS_NAMENODE_USER=root
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+    networks:
+      - hadoop-net
+
+  datanode:
+    image: apache/hadoop:3.4.0
+    platform: linux/amd64
+    container_name: datanode
+    hostname: datanode
+    command: >
+      bash -c "
+      hdfs --daemon start datanode &&
+      tail -f /dev/null"
+    depends_on:
+      - namenode
+    ports:
+      - "9864:9864"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+    networks:
+      - hadoop-net
+
+  resourcemanager:
+    image: apache/hadoop:3.4.0
+    platform: linux/amd64
+    container_name: resourcemanager
+    hostname: resourcemanager
+    command: >
+      bash -c "
+      yarn --daemon start resourcemanager &&
+      tail -f /dev/null"
+    depends_on:
+      - namenode
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ./hadoop/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml
+    networks:
+      - hadoop-net
+
+  nodemanager:
+    image: apache/hadoop:3.4.0
+    platform: linux/amd64
+    container_name: nodemanager
+    hostname: nodemanager
+    command: >
+      bash -c "
+      yarn --daemon start nodemanager &&
+      tail -f /dev/null"
+    depends_on:
+      - resourcemanager
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+    networks:
+      - hadoop-net
+
+  # ====================================================
+  # SPARK (Bitnami official)
+  # ====================================================
+  spark:
+    image: apache/spark:4.1.0-preview3
+    platform: linux/amd64
+    container_name: spark
+    hostname: spark
+    environment:
+      - SPARK_MODE=master
+      - SPARK_MASTER_HOST=spark
+      - SPARK_SUBMIT_ARGS=--master yarn
+    ports:
+      - "4040:4040"
+      - "7077:7077"
+    depends_on:
+      - resourcemanager
+    networks:
+      - hadoop-net
+
+  # ====================================================
+  # NIFI (Apache official)
+  # ====================================================
+  nifi:
+    image: apache/nifi:1.27.0
+    container_name: nifi
+    hostname: nifi
+    environment:
+      - NIFI_WEB_HTTP_PORT=8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      - namenode
+    networks:
+      - hadoop-net
+
+  # ====================================================
+  # AIRFLOW (Apache official)
+  # ====================================================
+  airflow:
+    image: apache/airflow:2.10.2
+    platform: linux/amd64
+    container_name: airflow
+    hostname: airflow
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__CORE__FERNET_KEY=fernet_key_here
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+    command: bash -c "airflow db init && airflow webserver & airflow scheduler"
+    networks:
+      - hadoop-net
+
+networks:
+  hadoop-net:
+    driver: bridge
+
